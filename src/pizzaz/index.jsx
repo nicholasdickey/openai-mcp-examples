@@ -19,7 +19,7 @@ import {
 } from "react-router-dom";
 import { Button } from "@openai/apps-sdk-ui/components/Button";
 
-mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || "";
+const mapboxToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN || "";
 
 function fitMapToMarkers(map, coords) {
   if (!map || !coords.length) return;
@@ -57,6 +57,9 @@ export default function App() {
 
   useEffect(() => {
     if (mapObj.current) return;
+    if (!mapboxToken) return;
+
+    mapboxgl.accessToken = mapboxToken;
     mapObj.current = new mapboxgl.Map({
       container: mapRef.current,
       style: "mapbox://styles/mapbox/streets-v12",
@@ -244,14 +247,31 @@ export default function App() {
               : "")
           }
         >
-          <div
-            ref={mapRef}
-            className="w-full h-full absolute bottom-0 left-0 right-0"
-            style={{
-              maxHeight,
-              height: displayMode === "fullscreen" ? maxHeight : undefined,
-            }}
-          />
+          {!mapboxToken ? (
+            <div
+              className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-600 text-sm p-6 text-center"
+              style={{
+                maxHeight,
+                height: displayMode === "fullscreen" ? maxHeight : undefined,
+              }}
+            >
+              <div>
+                <p className="font-medium mb-1">Map requires a Mapbox token</p>
+                <p className="text-xs">
+                  Set VITE_MAPBOX_ACCESS_TOKEN in your environment and rebuild.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div
+              ref={mapRef}
+              className="w-full h-full absolute bottom-0 left-0 right-0"
+              style={{
+                maxHeight,
+                height: displayMode === "fullscreen" ? maxHeight : undefined,
+              }}
+            />
+          )}
         </div>
       </div>
 

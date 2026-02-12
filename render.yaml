@@ -12,3 +12,6 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Required for the pizzaz map widget. Create a token at https://account.mapbox.com/
+      - key: VITE_MAPBOX_ACCESS_TOKEN
+        sync: false
