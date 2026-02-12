@@ -40,10 +40,39 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const ASSETS_DIR = path.resolve(ROOT_DIR, "assets");
 
+// Base URL for allowed domains (Render provides RENDER_EXTERNAL_URL)
+const baseUrlRaw =
+  process.env.RENDER_EXTERNAL_URL ??
+  process.env.BASE_URL ??
+  "http://localhost:8000";
+const baseUrl = baseUrlRaw.replace(/\/+$/, "") || "http://localhost:8000";
+
+// Domains for network connections (fetch, XHR, WebSocket)
+const CONNECT_DOMAINS = [
+  baseUrl,
+  "https://api.mapbox.com",
+  "https://*.tiles.mapbox.com",
+  "https://events.mapbox.com",
+  "https://*.mapbox.com",
+  "https://*.mapboxcdn.com",
+];
+
+// Domains for loading resources (scripts, styles, images, fonts)
+const RESOURCE_DOMAINS = [
+  baseUrl,
+  "https://api.mapbox.com",
+  "https://*.tiles.mapbox.com",
+  "https://events.mapbox.com",
+  "https://*.mapbox.com",
+  "https://*.mapboxcdn.com",
+  "https://fonts.googleapis.com",
+  "https://fonts.gstatic.com",
+];
+
 function readWidgetHtml(componentName: string): string {
   if (!fs.existsSync(ASSETS_DIR)) {
     throw new Error(
-      `Widget assets not found. Expected directory ${ASSETS_DIR}. Run "pnpm run build" before starting the server.`
+      `Widget assets not found. Expected directory ${ASSETS_DIR}. Run "pnpm run build:pizzaz" before starting the server.`
     );
   }
 
@@ -67,7 +96,7 @@ function readWidgetHtml(componentName: string): string {
 
   if (!htmlContents) {
     throw new Error(
-      `Widget HTML for "${componentName}" not found in ${ASSETS_DIR}. Run "pnpm run build" to generate the assets.`
+      `Widget HTML for "${componentName}" not found in ${ASSETS_DIR}. Run "pnpm run build:pizzaz" to generate the assets.`
     );
   }
 
@@ -80,6 +109,12 @@ function widgetDescriptorMeta(widget: PizzazWidget) {
     "openai/toolInvocation/invoking": widget.invoking,
     "openai/toolInvocation/invoked": widget.invoked,
     "openai/widgetAccessible": true,
+    // Required for app submission: unique domain where widget assets are served
+    "openai/widgetDomain": baseUrl,
+    "openai/widgetCSP": {
+      connect_domains: CONNECT_DOMAINS,
+      resource_domains: RESOURCE_DOMAINS,
+    },
   } as const;
 }
 
@@ -379,6 +414,12 @@ const httpServer = createServer(
 
     if (req.method === "POST" && url.pathname === postPath) {
       await handlePostMessage(req, res, url);
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/health") {
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      res.end("ok");
       return;
     }
 
