@@ -41,32 +41,40 @@ const ROOT_DIR = path.resolve(__dirname, "..", "..");
 const ASSETS_DIR = path.resolve(ROOT_DIR, "assets");
 
 // Base URL for allowed domains (Render provides RENDER_EXTERNAL_URL)
+const RENDER_DOMAIN = "https://pizzaz-mcp-fu0o.onrender.com";
 const baseUrlRaw =
   process.env.RENDER_EXTERNAL_URL ??
   process.env.BASE_URL ??
-  "http://localhost:8000";
-const baseUrl = baseUrlRaw.replace(/\/+$/, "") || "http://localhost:8000";
+  RENDER_DOMAIN;
+const baseUrl = baseUrlRaw.replace(/\/+$/, "") || RENDER_DOMAIN;
 
 // Domains for network connections (fetch, XHR, WebSocket)
 const CONNECT_DOMAINS = [
   baseUrl,
+  RENDER_DOMAIN,
   "https://api.mapbox.com",
-  "https://*.tiles.mapbox.com",
   "https://events.mapbox.com",
+  "https://*.tiles.mapbox.com",
   "https://*.mapbox.com",
   "https://*.mapboxcdn.com",
+  "https://mapbox.com",
+  "https://persistent.oaistatic.com",
 ];
 
 // Domains for loading resources (scripts, styles, images, fonts)
 const RESOURCE_DOMAINS = [
   baseUrl,
+  RENDER_DOMAIN,
   "https://api.mapbox.com",
-  "https://*.tiles.mapbox.com",
   "https://events.mapbox.com",
+  "https://*.tiles.mapbox.com",
   "https://*.mapbox.com",
   "https://*.mapboxcdn.com",
+  "https://mapbox.com",
+  "https://cdn.mapbox.com",
   "https://fonts.googleapis.com",
   "https://fonts.gstatic.com",
+  "https://persistent.oaistatic.com",
 ];
 
 function readWidgetHtml(componentName: string): string {
