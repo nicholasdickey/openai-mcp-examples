@@ -78,6 +78,7 @@ const RESOURCE_DOMAINS = [
 ];
 
 function readWidgetHtml(componentName: string): string {
+  console.log("[BOOT] readWidgetHtml", { componentName, assetsDir: ASSETS_DIR });
   if (!fs.existsSync(ASSETS_DIR)) {
     throw new Error(
       `Widget assets not found. Expected directory ${ASSETS_DIR}. Run "pnpm run build:pizzaz" before starting the server.`
@@ -108,6 +109,7 @@ function readWidgetHtml(componentName: string): string {
     );
   }
 
+  console.log("[BOOT] Loaded widget HTML", { componentName, size: htmlContents.length });
   return htmlContents;
 }
 
@@ -132,6 +134,8 @@ function widgetInvocationMeta(widget: PizzazWidget) {
     "openai/toolInvocation/invoked": widget.invoked,
   } as const;
 }
+
+console.log("[BOOT] Loading widget HTML assets from", ASSETS_DIR);
 
 const widgets: PizzazWidget[] = [
   {
@@ -188,6 +192,7 @@ widgets.forEach((widget) => {
   widgetsById.set(widget.id, widget);
   widgetsByUri.set(widget.templateUri, widget);
 });
+console.log("[BOOT] Registered widgets:", widgets.map((w) => ({ id: w.id, title: w.title })));
 
 const toolInputSchema = {
   type: "object",
@@ -251,21 +256,26 @@ function createPizzazServer(): Server {
 
   server.setRequestHandler(
     ListResourcesRequestSchema,
-    async (_request: ListResourcesRequest) => ({
-      resources,
-    })
+    async (request: ListResourcesRequest) => {
+      console.log("[MCP ListResources] INPUT", JSON.stringify(request, null, 2));
+      const result = { resources };
+      console.log("[MCP ListResources] OUTPUT", JSON.stringify(result, null, 2));
+      return result;
+    }
   );
 
   server.setRequestHandler(
     ReadResourceRequestSchema,
     async (request: ReadResourceRequest) => {
+      console.log("[MCP ReadResource] INPUT", JSON.stringify(request, null, 2));
       const widget = widgetsByUri.get(request.params.uri);
 
       if (!widget) {
+        console.log("[MCP ReadResource] ERROR Unknown resource:", request.params.uri);
         throw new Error(`Unknown resource: ${request.params.uri}`);
       }
 
-      return {
+      const result = {
         contents: [
           {
             uri: widget.templateUri,
@@ -275,35 +285,51 @@ function createPizzazServer(): Server {
           },
         ],
       };
+      console.log("[MCP ReadResource] OUTPUT", {
+        uri: result.contents[0].uri,
+        mimeType: result.contents[0].mimeType,
+        textLength: result.contents[0].text.length,
+        _meta: result.contents[0]._meta,
+      });
+      return result;
     }
   );
 
   server.setRequestHandler(
     ListResourceTemplatesRequestSchema,
-    async (_request: ListResourceTemplatesRequest) => ({
-      resourceTemplates,
-    })
+    async (request: ListResourceTemplatesRequest) => {
+      console.log("[MCP ListResourceTemplates] INPUT", JSON.stringify(request, null, 2));
+      const result = { resourceTemplates };
+      console.log("[MCP ListResourceTemplates] OUTPUT", JSON.stringify(result, null, 2));
+      return result;
+    }
   );
 
   server.setRequestHandler(
     ListToolsRequestSchema,
-    async (_request: ListToolsRequest) => ({
-      tools,
-    })
+    async (request: ListToolsRequest) => {
+      console.log("[MCP ListTools] INPUT", JSON.stringify(request, null, 2));
+      const result = { tools };
+      console.log("[MCP ListTools] OUTPUT", JSON.stringify(result, null, 2));
+      return result;
+    }
   );
 
   server.setRequestHandler(
     CallToolRequestSchema,
     async (request: CallToolRequest) => {
+      console.log("[MCP CallTool] INPUT", JSON.stringify(request, null, 2));
       const widget = widgetsById.get(request.params.name);
 
       if (!widget) {
+        console.log("[MCP CallTool] ERROR Unknown tool:", request.params.name);
         throw new Error(`Unknown tool: ${request.params.name}`);
       }
 
       const args = toolInputParser.parse(request.params.arguments ?? {});
+      console.log("[MCP CallTool] PARSED_ARGS", args);
 
-      return {
+      const result = {
         content: [
           {
             type: "text",
@@ -315,6 +341,8 @@ function createPizzazServer(): Server {
         },
         _meta: widgetInvocationMeta(widget),
       };
+      console.log("[MCP CallTool] OUTPUT", JSON.stringify(result, null, 2));
+      return result;
     }
   );
 
@@ -332,27 +360,33 @@ const ssePath = "/mcp";
 const postPath = "/mcp/messages";
 
 async function handleSseRequest(res: ServerResponse) {
+  console.log("[HTTP SSE] New SSE connection request");
   res.setHeader("Access-Control-Allow-Origin", "*");
   const server = createPizzazServer();
   const transport = new SSEServerTransport(postPath, res);
   const sessionId = transport.sessionId;
+  console.log("[HTTP SSE] Session created", { sessionId, postPath });
 
   sessions.set(sessionId, { server, transport });
+  console.log("[HTTP SSE] Active sessions count:", sessions.size);
 
   transport.onclose = async () => {
+    console.log("[HTTP SSE] Session closing", { sessionId });
     sessions.delete(sessionId);
     await server.close();
+    console.log("[HTTP SSE] Session closed, active sessions:", sessions.size);
   };
 
   transport.onerror = (error) => {
-    console.error("SSE transport error", error);
+    console.error("[HTTP SSE] Transport error", { sessionId, error });
   };
 
   try {
     await server.connect(transport);
+    console.log("[HTTP SSE] Server connected successfully", { sessionId });
   } catch (error) {
     sessions.delete(sessionId);
-    console.error("Failed to start SSE session", error);
+    console.error("[HTTP SSE] Failed to start SSE session", { sessionId, error });
     if (!res.headersSent) {
       res.writeHead(500).end("Failed to establish SSE connection");
     }
@@ -364,11 +398,18 @@ async function handlePostMessage(
   res: ServerResponse,
   url: URL
 ) {
+  const sessionId = url.searchParams.get("sessionId");
+  console.log("[HTTP POST] Message received", {
+    path: url.pathname,
+    sessionId,
+    url: url.toString(),
+  });
+
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Headers", "content-type");
-  const sessionId = url.searchParams.get("sessionId");
 
   if (!sessionId) {
+    console.log("[HTTP POST] ERROR Missing sessionId");
     res.writeHead(400).end("Missing sessionId query parameter");
     return;
   }
@@ -376,14 +417,17 @@ async function handlePostMessage(
   const session = sessions.get(sessionId);
 
   if (!session) {
+    console.log("[HTTP POST] ERROR Unknown session", { sessionId, activeSessions: [...sessions.keys()] });
     res.writeHead(404).end("Unknown session");
     return;
   }
 
   try {
+    console.log("[HTTP POST] Forwarding to transport", { sessionId });
     await session.transport.handlePostMessage(req, res);
+    console.log("[HTTP POST] Message processed successfully", { sessionId });
   } catch (error) {
-    console.error("Failed to process message", error);
+    console.error("[HTTP POST] Failed to process message", { sessionId, error });
     if (!res.headersSent) {
       res.writeHead(500).end("Failed to process message");
     }
@@ -396,16 +440,23 @@ const port = Number.isFinite(portEnv) ? portEnv : 8000;
 const httpServer = createServer(
   async (req: IncomingMessage, res: ServerResponse) => {
     if (!req.url) {
+      console.log("[HTTP] ERROR Missing URL");
       res.writeHead(400).end("Missing URL");
       return;
     }
 
     const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+    console.log("[HTTP] Incoming request", {
+      method: req.method,
+      pathname: url.pathname,
+      search: url.search || "(none)",
+    });
 
     if (
       req.method === "OPTIONS" &&
       (url.pathname === ssePath || url.pathname === postPath)
     ) {
+      console.log("[HTTP] CORS preflight", { pathname: url.pathname });
       res.writeHead(204, {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -426,24 +477,27 @@ const httpServer = createServer(
     }
 
     if (req.method === "GET" && url.pathname === "/health") {
+      console.log("[HTTP] Health check");
       res.writeHead(200, { "Content-Type": "text/plain" });
       res.end("ok");
       return;
     }
 
+    console.log("[HTTP] 404 Not Found", { pathname: url.pathname });
     res.writeHead(404).end("Not Found");
   }
 );
 
 httpServer.on("clientError", (err: Error, socket) => {
-  console.error("HTTP client error", err);
+  console.error("[HTTP] Client error", err);
   socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
 });
 
 httpServer.listen(port, () => {
-  console.log(`Pizzaz MCP server listening on http://localhost:${port}`);
-  console.log(`  SSE stream: GET http://localhost:${port}${ssePath}`);
+  console.log("[SERVER] Pizzaz MCP server listening on http://localhost:" + port);
+  console.log("[SERVER] SSE stream: GET http://localhost:" + port + ssePath);
   console.log(
-    `  Message post endpoint: POST http://localhost:${port}${postPath}?sessionId=...`
+    "[SERVER] Message post endpoint: POST http://localhost:" + port + postPath + "?sessionId=..."
   );
+  console.log("[SERVER] MCP tools:", tools.map((t) => t.name).join(", "));
 });
